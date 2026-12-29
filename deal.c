@@ -31,10 +31,9 @@ int client_flag;
 void deal_process(int fd)
 {
     unsigned long long lookup_key, next_key;
-    
+    unsigned long long *prev_key = NULL;	/* NULL: start at the first key */
 
     struct taskcount *stats = calloc(nr_cpus, sizeof(struct taskcount));
-	lookup_key = 1;
 
     /*
      * delete exited process
@@ -43,8 +42,9 @@ void deal_process(int fd)
          bpf_map_delete_elem(tgid_map_fd, &exited_pid[i]);
     }
     exited_num = 0;
-    while(bpf_map_get_next_key(tgid_map_fd, &lookup_key, &next_key) == 0) {
+    while(bpf_map_get_next_key(tgid_map_fd, prev_key, &next_key) == 0) {
         lookup_key = next_key;
+        prev_key = &lookup_key;
         bpf_map_lookup_elem(tgid_map_fd, &next_key, stats);
         if (kill(next_key, 0) && errno == ESRCH && fd == client_flag ) {
             exited_pid[exited_num++] = next_key;
