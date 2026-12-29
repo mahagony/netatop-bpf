@@ -5,9 +5,9 @@ After=syslog.target
 Before=atop.service atopacct.service
 
 [Service]
-Type=oneshot
-ExecStart=/usr/sbin/netatop
-RemainAfterExit=yes
+Type=simple
+ExecStart=/usr/sbin/netatop -f
+Restart=on-failure
 
 [Install]
 WantedBy=multi-user.target

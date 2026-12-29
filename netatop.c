@@ -30,8 +30,29 @@ int tid_map_fd;
 int nr_cpus;
 
 
+static void usage(const char *prog)
+{
+	fprintf(stderr, "usage: %s [-f]\n"
+			"  -f  stay in the foreground (for systemd)\n", prog);
+	exit(2);
+}
+
 int main(int argc, char **argv)
 {
+	int foreground = 0, opt;
+
+	while ((opt = getopt(argc, argv, "f")) != -1) {
+		switch (opt) {
+		case 'f':
+			foreground = 1;
+			break;
+		default:
+			usage(argv[0]);
+		}
+	}
+	if (optind < argc)
+		usage(argv[0]);
+
 	/*
 	** create the semaphore group and initialize it;
 	** if it already exists, verify if a netatop bpf 
@@ -91,14 +112,16 @@ int main(int argc, char **argv)
 	tgid_map_fd = bpf_object__find_map_fd_by_name(skel->obj, "tgid_net_stat");
 	// tid_map_fd = bpf_object__find_map_fd_by_name(skel->obj, "tid_net_stat");
 
-	pid_t pid = fork();
-	if (pid < 0) {
-		perror("fork");
-		exit(1);
+	if (!foreground) {
+		pid_t pid = fork();
+		if (pid < 0) {
+			perror("fork");
+			exit(1);
+		}
+		if (pid > 0)
+			exit(0);
+		setsid();
 	}
-	if (pid > 0)
-		exit(0);
-	setsid();
 
 	/*
 	** raise semaphore to define a busy netatop; done in the child, so
