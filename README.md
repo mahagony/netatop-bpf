@@ -6,8 +6,10 @@ The optional netatop-bpf can be loaded to gather statistics about the TCP and UD
 
 The bpf program hooks the transport layer of the network Protocol Stack to count information in the map when sending and receiving data packets. The hook function is the tracepoint merged in kernel 6.3. When a network event occurs and it is TCP/UDP protocol, it will reach the function processing of the transport layer, and the function registered on the hook point will be triggered. The main function is to maintain statistics on the network traffic of per process in the map. 
   - Kernel (>= 6.3) merged tracepoint:
-    - tracepoint/sock/sock_sendmsg_length
-    - tracepoint/sock/sock_recvmsg_length
+    - tracepoint/sock/sock_send_length
+    - tracepoint/sock/sock_recv_length
+
+What is counted: these tracepoints fire once per successful `sendmsg()`/`recvmsg()` call on an IPv4/IPv6 TCP or UDP socket, so the "packets" counters are numbers of calls, and the byte counters are the bytes those calls returned. Failed calls and `MSG_PEEK` reads are not counted. Data moved without going through `sendmsg`/`recvmsg`, such as `sendfile()` and `splice()`, is not counted either.
 
 Netatop runs normally and it has two functions. One is responsible for loading the bpf program to the kernel and communicating with the bpf program through the bpf map; the other is to communicate with atop through the Unix Domain Socket.
 
