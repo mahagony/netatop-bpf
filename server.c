@@ -92,6 +92,12 @@ int serv_listen()
 	*/
 	(void) signal(SIGHUP, SIG_IGN);
 
+	/*
+	** a client that disconnects while we are replying must not
+	** kill the daemon: get EPIPE from send() instead
+	*/
+	(void) signal(SIGPIPE, SIG_IGN);
+
 	(void) sigaction(SIGINT,  &sigcleanup, (struct sigaction *)0);
 	(void) sigaction(SIGQUIT, &sigcleanup, (struct sigaction *)0);
 	(void) sigaction(SIGTERM, &sigcleanup, (struct sigaction *)0);
@@ -160,7 +166,7 @@ int serv_listen()
                 // deal(events[i].data.fd, &npt);
                 deal_process(events[i].data.fd);
                 npt.id = 0;
-                send(events[i].data.fd, &npt, sizeof(npt), 0);
+                send(events[i].data.fd, &npt, sizeof(npt), MSG_NOSIGNAL);
             }
         }
     }

@@ -82,7 +82,7 @@ void deal_process(int fd)
             .tc = data
         };
 
-        send(fd, &npt, sizeof(npt), 0);
+        send(fd, &npt, sizeof(npt), MSG_NOSIGNAL);
     }
     free(stats);
 }
