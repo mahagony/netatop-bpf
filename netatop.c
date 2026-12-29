@@ -95,14 +95,19 @@ int main(int argc, char **argv)
 	serv_listen();
 }
 
-void bpf_attach(struct netatop_bpf *skel)
+/*
+ * returns 0 on success; on failure the skeleton stays loaded and usable,
+ * so a later client can retry
+ */
+int bpf_attach(struct netatop_bpf *skel)
 {
 	int err;
 	err = netatop_bpf__attach(skel);
 	if (err) {
-		fprintf(stderr, "Failed to attach BPF skeleton\n");
-		cleanup(skel);
+		fprintf(stderr, "Failed to attach BPF skeleton: %d\n", err);
+		bpf_destroy(skel);	/* undo a partial attach */
 	}
+	return err;
 }
 
 void bpf_destroy(struct netatop_bpf *skel)

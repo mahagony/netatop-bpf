@@ -192,6 +192,21 @@ int serv_listen()
                     close(conn_fd);
                     continue;
                 }
+                // Confirm the number of clients connected to netatop
+                int num = semctl(semid, 1, GETVAL, 0);
+                if ( num == 0)
+                {
+                    // If there is no client connection before new
+                    // connection, the bpf program will not be loaded.
+                    if (bpf_attach(skel) != 0)
+                    {
+                        // no counters to serve: refuse the client
+                        close(conn_fd);
+                        continue;
+                    }
+                    client_flag = conn_fd;
+                }
+
                 /*
                 ** replies are written with blocking sends: bound how long a
                 ** client that stops reading can stall the whole daemon
@@ -206,16 +221,7 @@ int serv_listen()
                 ev.data.ptr = c;
                 ev.events = EPOLLIN;
                 epoll_ctl(epoll_fd, EPOLL_CTL_ADD, conn_fd, &ev);
-                
-                // Confirm the number of clients connected to netatop
-                int num = semctl(semid, 1, GETVAL, 0);
-                if ( num == 0)
-                {
-                    // If there is no client connection before new 
-                    // connection, the bpf program will not be loaded.
-                    bpf_attach(skel);
-                    client_flag = conn_fd;
-                }
+
                 struct sembuf semincr = {1, +1, SEM_UNDO};
                 if ( semop(semid, &semincr, 1) == -1)
                 {
