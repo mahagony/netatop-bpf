@@ -164,7 +164,14 @@ int serv_listen()
                 len = sizeof(un);
                 int conn_fd;
                 if((conn_fd = accept(sock_fd, (struct sockaddr *)&cli_un, &len)) < 0)
-                    return(-5);
+                {
+                    /*
+                    ** transient (EINTR, ECONNABORTED, out of fds...):
+                    ** keep serving the clients we have
+                    */
+                    perror("accept");
+                    continue;
+                }
 
                 for (int k = 0; k < MAX_CLIENTS && c == NULL; k++)
                     if (clients[k].fd == -1)
