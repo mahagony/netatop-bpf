@@ -88,10 +88,11 @@ $(LIBBPF_OBJ): $(wildcard $(LIBBPF_SRC)/*.[ch] $(LIBBPF_SRC)/Makefile) | $(OUTPU
 		    INCLUDEDIR= LIBDIR= UAPIDIR=			      \
 		    install
 
-# Build bpftool
+# Build bpftool (only 'gen skeleton' is used: no need for its signing support,
+# which would require the OpenSSL headers)
 $(BPFTOOL): | $(BPFTOOL_OUTPUT)
 	$(call msg,BPFTOOL,$@)
-	$(Q)$(MAKE) ARCH= CROSS_COMPILE= OUTPUT=$(BPFTOOL_OUTPUT)/ -C $(BPFTOOL_SRC) bootstrap
+	$(Q)$(MAKE) ARCH= CROSS_COMPILE= SKIP_CRYPTO=1 OUTPUT=$(BPFTOOL_OUTPUT)/ -C $(BPFTOOL_SRC) bootstrap
 
 
 # $(LIBBLAZESYM_SRC)/target/release/libblazesym.a::
@@ -130,11 +131,17 @@ $(patsubst %,$(OUTPUT)/%.o,$(APPS)): $(LIBBLAZESYM_HEADER)
 OBJ1 := $(OUTPUT)/server.o
 OBJ2 := $(OUTPUT)/deal.o
 
-${OBJ1}: server.c server.h
-	$(CC) $(CFLAGS) $(INCLUDES) -c server.c -o ${OBJ1}
-	
-${OBJ2}: deal.c deal.h $(LIBBPF_OBJ) | $(OUTPUT)
-	$(CC) $(CFLAGS) $(INCLUDES) -c deal.c -o ${OBJ2}
+# Header dependencies ($(wildcard %.h) above does not expand the %)
+$(OUTPUT)/netatop.bpf.o: netatop.h
+$(OUTPUT)/netatop.o: netatop.h server.h deal.h
+
+${OBJ1}: server.c server.h netatop.h deal.h | $(OUTPUT)
+	$(call msg,CC,$@)
+	$(Q)$(CC) $(CFLAGS) $(INCLUDES) -c server.c -o ${OBJ1}
+
+${OBJ2}: deal.c deal.h netatop.h $(LIBBPF_OBJ) | $(OUTPUT)
+	$(call msg,CC,$@)
+	$(Q)$(CC) $(CFLAGS) $(INCLUDES) -c deal.c -o ${OBJ2}
 
 # Build application binary
 $(APPS): %: $(OUTPUT)/%.o ${OBJ1} ${OBJ2} $(LIBBPF_OBJ) | $(OUTPUT) 

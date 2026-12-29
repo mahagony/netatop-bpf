@@ -10,6 +10,8 @@
 
 #define TASK_MAX_ENTRIES 40960
 
+#define MSG_PEEK 0x2	/* from <linux/socket.h>, not in vmlinux.h */
+
 struct {
 	__uint(type, BPF_MAP_TYPE_PERCPU_HASH);
 	__uint(max_entries, TASK_MAX_ENTRIES);
@@ -38,24 +40,32 @@ static __always_inline u64 current_tgid()
 // 	return tid;
 // }
 
+/*
+ * Layout of the sock_send_length / sock_recv_length tracepoints
+ * (struct trace_event_raw_sock_msg_length). 'ret' is the return value
+ * of the sendmsg/recvmsg call: the byte count on success, a negative
+ * errno on failure.
+ */
 struct sock_msg_length_args {
 	unsigned long long common_tp_fields;
 	struct sock *sk;
 	__u16 family;
 	__u16 protocol;
-	int length;
-	int error;
+	int ret;
 	int flags;
 };
 
 SEC("tracepoint/sock/sock_send_length")
 int handle_tp_send(struct sock_msg_length_args *ctx)
 {
-	struct taskcount *stat_tgid, *stat_tid;
-	int id;
+	struct taskcount *stat_tgid;
 	short family = ctx->family;
 	short protocol = ctx->protocol;
-	int length = ctx->length;
+	int length = ctx->ret;
+
+	/* failed call (negative errno) or nothing transferred */
+	if (length <= 0)
+		return 0;
 
 	// AF_INET = 2
 	// AF_INET6 = 10
@@ -73,7 +83,7 @@ int handle_tp_send(struct sock_msg_length_args *ctx)
 					.tcpsndpacks = 1,
 					.tcpsndbytes = length
 				};
-				long ret = bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
+				bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
 			}
 		} else if (protocol == IPPROTO_UDP) {
 			if (stat_tgid) {
@@ -84,7 +94,7 @@ int handle_tp_send(struct sock_msg_length_args *ctx)
 					.udpsndpacks = 1,
 					.udpsndbytes = length
 				};
-				long ret = bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
+				bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
 			}
 		}
 	}
@@ -94,11 +104,18 @@ int handle_tp_send(struct sock_msg_length_args *ctx)
 SEC("tracepoint/sock/sock_recv_length")
 int handle_tp_recv(struct sock_msg_length_args *ctx)
 {
-	struct taskcount *stat_tgid, *stat_tid;
-	int id;
+	struct taskcount *stat_tgid;
 	short family = ctx->family;
 	short protocol = ctx->protocol;
-	int length = ctx->length;
+	int length = ctx->ret;
+
+	/* failed call (negative errno) or nothing transferred */
+	if (length <= 0)
+		return 0;
+
+	/* peeked data stays queued and would be counted again when read */
+	if (ctx->flags & MSG_PEEK)
+		return 0;
 
 	if (family == 2 || family == 10) {
 		u64 tgid = current_tgid();
@@ -115,7 +132,7 @@ int handle_tp_recv(struct sock_msg_length_args *ctx)
 					.tcprcvpacks = 1,
 					.tcprcvbytes = length
 				};
-				long ret = bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
+				bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
 
 			}
 		} else if (protocol == IPPROTO_UDP) {
@@ -128,7 +145,7 @@ int handle_tp_recv(struct sock_msg_length_args *ctx)
 					.udprcvpacks = 1,
 					.udprcvbytes = length
 				};
-				long ret = bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
+				bpf_map_update_elem(&tgid_net_stat, &tgid, &data, BPF_ANY);
 			}
 		}
 	}

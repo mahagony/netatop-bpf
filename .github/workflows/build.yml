@@ -1,40 +1,25 @@
-name: libbpf-bootstrap build
+name: build
 
 on:
   push:
     branches:
-      - master
+      - main
   pull_request:
 
 jobs:
-  build_libbpf_bootstrap:
-    runs-on: ubuntu-latest
+  build:
     strategy:
       fail-fast: false
       matrix:
-        llvm: [14, 15, 16]
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
     steps:
-    - uses: actions/checkout@v2
+    - uses: actions/checkout@v4
       with:
         submodules: recursive
-    - name: Build container
-      uses: docker/build-push-action@v3
-      with:
-        push: false
-        build-args: LLVM_VERSION=${{ matrix.llvm }}
-        file: ./.github/docker/Dockerfile.ubuntu
-        tags: build_container
-    - name: Build examples/c
+    - name: Install dependencies
       run: |
-        docker run \
-          -v $(pwd):/libbpf-bootstrap \
-          build_container \
-          /bin/bash -c \
-          'cd /libbpf-bootstrap/examples/c && make'
-    - name: Build examples/rust
-      run: |
-        docker run \
-          -v $(pwd):/libbpf-bootstrap \
-          build_container \
-          /bin/bash -c \
-          'cd /libbpf-bootstrap/examples/rust && cargo build'
+        sudo apt-get update
+        sudo apt-get install -y clang llvm libelf-dev zlib1g-dev make pkg-config
+    - name: Build
+      run: make -j"$(nproc)"
