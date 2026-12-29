@@ -33,6 +33,7 @@ int cleanup_and_go = 0;
 ** arrive in pieces on the stream socket
 */
 #define MAX_CLIENTS 64
+#define SEND_TIMEOUT 5  // seconds
 
 struct client {
     int     fd;         // -1: free slot
@@ -181,6 +182,14 @@ int serv_listen()
                     close(conn_fd);
                     continue;
                 }
+                /*
+                ** replies are written with blocking sends: bound how long a
+                ** client that stops reading can stall the whole daemon
+                */
+                struct timeval sndtimeo = { .tv_sec = SEND_TIMEOUT };
+                setsockopt(conn_fd, SOL_SOCKET, SO_SNDTIMEO,
+                           &sndtimeo, sizeof(sndtimeo));
+
                 c->fd = conn_fd;
                 c->rcvd = 0;
 
@@ -223,10 +232,10 @@ int serv_listen()
                     continue;
                 c->rcvd = 0;
 
-                deal_process(c->fd);
                 // end-of-list marker: id 0, everything else zeroed too
                 memset(&npt, 0, sizeof(npt));
-                send(c->fd, &npt, sizeof(npt), MSG_NOSIGNAL);
+                if (deal_process(c->fd) < 0 || send_record(c->fd, &npt) < 0)
+                    close_client(epoll_fd, c);  // not reading, or gone
             }
         }
     }

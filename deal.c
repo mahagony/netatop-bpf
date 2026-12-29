@@ -28,8 +28,29 @@ int exited_num = 0;
 unsigned long long exited_pid[40960];
 int client_flag;
 
-void deal_process(int fd)
+/*
+ * send one whole record; the stream must never be left in the middle of
+ * one, so a short write counts as a failure (the caller drops the client)
+ */
+int send_record(int fd, const struct netpertask *npt)
 {
+    ssize_t n;
+
+    do {
+        n = send(fd, npt, sizeof(*npt), MSG_NOSIGNAL);
+    } while (n < 0 && errno == EINTR);
+
+    return n == sizeof(*npt) ? 0 : -1;
+}
+
+/*
+ * send the counters of all processes to the client on fd;
+ * returns -1 if the client could not be written to
+ */
+int deal_process(int fd)
+{
+    int ret = 0;
+
     unsigned long long lookup_key, next_key;
     unsigned long long *prev_key = NULL;	/* NULL: start at the first key */
 
@@ -83,7 +104,11 @@ void deal_process(int fd)
         npt.id = next_key;
         npt.tc = data;
 
-        send(fd, &npt, sizeof(npt), MSG_NOSIGNAL);
+        if (send_record(fd, &npt) < 0) {
+            ret = -1;
+            break;
+        }
     }
     free(stats);
+    return ret;
 }
