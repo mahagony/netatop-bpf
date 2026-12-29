@@ -13,6 +13,8 @@ Netatop runs normally and it has two functions. One is responsible for loading t
 
 Atop send to netatop every interval(default 10s), netatop recv from atop and then traverses the bpf map sending all process information to atop, atop uses the hash table to store the information of all processes, and then traverses the /proc file (exits the process) to obtain the pid of the process and find the hashmap.
 
+The socket `/var/run/netatop-bpf-socket` is only accessible to root (mode 0600), because the counters show the network activity of every process on the system. atop connects to it with root privileges, so run atop as root (or install it setuid root, as most distributions do) to see the network columns.
+
 ## Building
 netatop supports kernel version >= 6.3
 ### Install Dependencies

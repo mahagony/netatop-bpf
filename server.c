@@ -100,8 +100,14 @@ int serv_listen()
     strcpy(un.sun_path, name);
     len = offsetof(struct sockaddr_un, sun_path) + strlen(name);
 
-    /* bind the name to the descriptor */
-    if(bind(sock_fd, (struct sockaddr *)&un, len) < 0)
+    /*
+    ** bind the name to the descriptor; the socket file is created
+    ** without group/other access so nobody can connect before the chmod
+    */
+    mode_t oldmask = umask(077);
+    int bound = bind(sock_fd, (struct sockaddr *)&un, len);
+    umask(oldmask);
+    if(bound < 0)
     {
         rval = -2;
         goto errout;
@@ -112,7 +118,11 @@ int serv_listen()
         goto errout;
     }
 
-    if(chmod(un.sun_path, 0777) < 0)
+    /*
+    ** root only: the counters reveal the network activity of every
+    ** process on the system, and atop connects with root privileges
+    */
+    if(chmod(un.sun_path, 0600) < 0)
     {
         rval = -4;
         goto errout;
