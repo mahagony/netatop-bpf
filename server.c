@@ -26,7 +26,7 @@
 #include "netatop.h"
 #include "deal.h"
 
-int cleanup_and_go = 0;
+static volatile sig_atomic_t cleanup_and_go = 0;
 
 /*
 ** connected clients; a request is one struct netpertask, which can
@@ -99,7 +99,8 @@ close_client(int epoll_fd, struct client *c)
 */
 int serv_listen()
 {
-    int            sock_fd, rval;
+    int            sock_fd, rval = 0;
+    int            epoll_fd = -1;
     socklen_t      len;
     struct sockaddr_un    un, cli_un;
     char *name = NETATOP_SOCKET;
@@ -124,8 +125,8 @@ int serv_listen()
     umask(oldmask);
     if(bound < 0)
     {
-        rval = -2;
-        goto errout;
+        close(sock_fd);
+        return(-2);
     }
     if(listen(sock_fd, 10) < 0)    /* tell kernel we're a server */
     {
@@ -170,13 +171,22 @@ int serv_listen()
 
 
     struct epoll_event ev, events[1000];
-    int epoll_fd = epoll_create(1);   /* create an epoll handle; size hint ignored on modern kernels */
+    epoll_fd = epoll_create(1);   /* create an epoll handle; size hint ignored on modern kernels */
+    if (epoll_fd < 0)
+    {
+        rval = -5;
+        goto errout;
+    }
     for (int k = 0; k < MAX_CLIENTS; k++)
         clients[k].fd = -1;
 
     ev.data.ptr = NULL;     /* NULL: the listening socket, else a struct client */
     ev.events = EPOLLIN;    /* set the type of event to handle */
-    epoll_ctl(epoll_fd, EPOLL_CTL_ADD, sock_fd, &ev); /* register epoll events */
+    if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, sock_fd, &ev) < 0) /* register epoll events */
+    {
+        rval = -6;
+        goto errout;
+    }
    
     while(! cleanup_and_go)
     {
@@ -271,11 +281,11 @@ int serv_listen()
         }
     }
 
-    // delete NETATOP_SOCKET
-    unlink(name);
-
 errout:
+    // delete NETATOP_SOCKET (we bound it, so it is ours)
+    unlink(name);
     close(sock_fd);
-    close(epoll_fd);
+    if (epoll_fd >= 0)
+        close(epoll_fd);
     return(rval);
 }
