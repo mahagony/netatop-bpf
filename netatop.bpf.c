@@ -10,6 +10,8 @@
 
 #define TASK_MAX_ENTRIES 40960
 
+#define MSG_PEEK 0x2	/* from <linux/socket.h>, not in vmlinux.h */
+
 struct {
 	__uint(type, BPF_MAP_TYPE_PERCPU_HASH);
 	__uint(max_entries, TASK_MAX_ENTRIES);
@@ -109,6 +111,10 @@ int handle_tp_recv(struct sock_msg_length_args *ctx)
 
 	/* failed call (negative errno) or nothing transferred */
 	if (length <= 0)
+		return 0;
+
+	/* peeked data stays queued and would be counted again when read */
+	if (ctx->flags & MSG_PEEK)
 		return 0;
 
 	if (family == 2 || family == 10) {
