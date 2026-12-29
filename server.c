@@ -39,6 +39,31 @@ cleanup_flag(int sig)
 }
 
 /*
+** drop a client connection; unload the bpf program when it was the last one
+*/
+static void
+close_client(int epoll_fd, int fd)
+{
+    epoll_ctl(epoll_fd, EPOLL_CTL_DEL, fd, NULL);
+    close(fd);
+
+    struct sembuf semdecr = {1, -1, SEM_UNDO};
+    if ( semop(semid, &semdecr, 1) == -1)
+    {
+        printf("cannot decrement semaphore\n");
+        exit(3);
+    }
+    if (NUMCLIENTS == 0)
+    {
+        /*
+        ** The last client connection is closed，
+        ** unload bpf program.
+        */
+        bpf_destroy(skel);
+    }
+}
+
+/*
 * Create a server endpoint of a connection.
 */
 int serv_listen()
@@ -140,29 +165,17 @@ int serv_listen()
                     exit(3);
                 }
             }
-            else if (events[i].events & EPOLLIN)
+            else    // request, hang-up or error on a client connection
             {
                 struct netpertask npt;
                 int n = recv(events[i].data.fd, &npt, sizeof(npt), 0);
-                if (n == 0) {
-                    close(events[i].data.fd);
-
-                    struct sembuf		semincr = {1, -1, SEM_UNDO};
-                    if ( semop(semid, &semincr, 1) == -1)
-                    {
-                        printf("cannot increment semaphore\n");
-                        exit(3);
-                    }
-                    if (NUMCLIENTS == 0)
-                    {
-                        /*
-                        ** The last client connection is closed，
-                        ** unload bpf program.
-                        */
-                        bpf_destroy(skel); 
-                    }
+                if (n < 0 && (errno == EINTR || errno == EAGAIN))
                     continue;
-                } 
+                if (n <= 0)     // closed by the client, or broken
+                {
+                    close_client(epoll_fd, events[i].data.fd);
+                    continue;
+                }
                 // deal(events[i].data.fd, &npt);
                 deal_process(events[i].data.fd);
                 npt.id = 0;
