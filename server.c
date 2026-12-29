@@ -178,7 +178,8 @@ int serv_listen()
                 }
                 // deal(events[i].data.fd, &npt);
                 deal_process(events[i].data.fd);
-                npt.id = 0;
+                // end-of-list marker: id 0, everything else zeroed too
+                memset(&npt, 0, sizeof(npt));
                 send(events[i].data.fd, &npt, sizeof(npt), MSG_NOSIGNAL);
             }
         }

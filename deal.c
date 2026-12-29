@@ -77,10 +77,11 @@ void deal_process(int fd)
         // if (data.tcpsndbytes >  || data.tcprcvbytes || data.udpsndbytes|| data.udprcvbytes) 
         // 	bpf_map_delete_elem(tgid_map_fd, &next_key);            
         
-        struct netpertask npt = {
-            .id = next_key,
-            .tc = data
-        };
+        struct netpertask npt;
+
+        memset(&npt, 0, sizeof(npt));   // no stack bytes in the padding
+        npt.id = next_key;
+        npt.tc = data;
 
         send(fd, &npt, sizeof(npt), MSG_NOSIGNAL);
     }
