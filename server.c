@@ -29,6 +29,20 @@
 int cleanup_and_go = 0;
 
 /*
+** connected clients; a request is one struct netpertask, which can
+** arrive in pieces on the stream socket
+*/
+#define MAX_CLIENTS 64
+
+struct client {
+    int     fd;         // -1: free slot
+    size_t  rcvd;       // bytes of the current request received so far
+    char    req[sizeof(struct netpertask)];
+};
+
+static struct client clients[MAX_CLIENTS];
+
+/*
 ** signal catchers:
 **    set flag to be verified in main loop to cleanup and terminate
 */
@@ -42,10 +56,11 @@ cleanup_flag(int sig)
 ** drop a client connection; unload the bpf program when it was the last one
 */
 static void
-close_client(int epoll_fd, int fd)
+close_client(int epoll_fd, struct client *c)
 {
-    epoll_ctl(epoll_fd, EPOLL_CTL_DEL, fd, NULL);
-    close(fd);
+    epoll_ctl(epoll_fd, EPOLL_CTL_DEL, c->fd, NULL);
+    close(c->fd);
+    c->fd = -1;
 
     struct sembuf semdecr = {1, -1, SEM_UNDO};
     if ( semop(semid, &semdecr, 1) == -1)
@@ -130,7 +145,10 @@ int serv_listen()
 
     struct epoll_event ev, events[1000];
     int epoll_fd = epoll_create(1);   /* create an epoll handle; size hint ignored on modern kernels */
-    ev.data.fd = sock_fd;   /* set fd associated with the event to be processed */
+    for (int k = 0; k < MAX_CLIENTS; k++)
+        clients[k].fd = -1;
+
+    ev.data.ptr = NULL;     /* NULL: the listening socket, else a struct client */
     ev.events = EPOLLIN;    /* set the type of event to handle */
     epoll_ctl(epoll_fd, EPOLL_CTL_ADD, sock_fd, &ev); /* register epoll events */
    
@@ -139,13 +157,27 @@ int serv_listen()
         int fd_num = epoll_wait(epoll_fd, events, 1000, 1000);
         for (int i = 0; i < fd_num; i++)
         {
-            if (events[i].data.fd == sock_fd) // new client
+            struct client *c = events[i].data.ptr;
+
+            if (c == NULL) // new client
             {
                 len = sizeof(un);
                 int conn_fd;
                 if((conn_fd = accept(sock_fd, (struct sockaddr *)&cli_un, &len)) < 0)
                     return(-5);
-                ev.data.fd = conn_fd;
+
+                for (int k = 0; k < MAX_CLIENTS && c == NULL; k++)
+                    if (clients[k].fd == -1)
+                        c = &clients[k];
+                if (c == NULL)  // table full: refuse
+                {
+                    close(conn_fd);
+                    continue;
+                }
+                c->fd = conn_fd;
+                c->rcvd = 0;
+
+                ev.data.ptr = c;
                 ev.events = EPOLLIN;
                 epoll_ctl(epoll_fd, EPOLL_CTL_ADD, conn_fd, &ev);
                 
@@ -168,19 +200,26 @@ int serv_listen()
             else    // request, hang-up or error on a client connection
             {
                 struct netpertask npt;
-                int n = recv(events[i].data.fd, &npt, sizeof(npt), 0);
+                ssize_t n = recv(c->fd, c->req + c->rcvd,
+                                 sizeof(c->req) - c->rcvd, 0);
                 if (n < 0 && (errno == EINTR || errno == EAGAIN))
                     continue;
                 if (n <= 0)     // closed by the client, or broken
                 {
-                    close_client(epoll_fd, events[i].data.fd);
+                    close_client(epoll_fd, c);
                     continue;
                 }
-                // deal(events[i].data.fd, &npt);
-                deal_process(events[i].data.fd);
+
+                // one reply per complete request, not per recv()
+                c->rcvd += n;
+                if (c->rcvd < sizeof(c->req))
+                    continue;
+                c->rcvd = 0;
+
+                deal_process(c->fd);
                 // end-of-list marker: id 0, everything else zeroed too
                 memset(&npt, 0, sizeof(npt));
-                send(events[i].data.fd, &npt, sizeof(npt), MSG_NOSIGNAL);
+                send(c->fd, &npt, sizeof(npt), MSG_NOSIGNAL);
             }
         }
     }
