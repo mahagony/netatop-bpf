@@ -38,12 +38,20 @@ int main(int argc, char **argv)
 	** program is already running. And 
 	** 
 	*/
-	struct sembuf		semincr = {0, +1, SEM_UNDO};	
+	/*
+	** in one atomic semop: fail if semaphore 0 is not zero (another
+	** daemon holds it), otherwise raise it
+	*/
+	struct sembuf		semtake[2] = {
+		{0,  0, IPC_NOWAIT},
+		{0, +1, SEM_UNDO|IPC_NOWAIT},
+	};
 	if ( (semid = semget(SEMAKEY, 0, 0)) >= 0)	// exists?
 	{
+		/* early, friendly check; the semop below is the real one */
 		if ( semctl(semid, 0, GETVAL, 0) == 1)
 		{
-			fprintf(stderr, "Another netatop bpf program is already running!");
+			fprintf(stderr, "Another netatop bpf program is already running!\n");
 			exit(3);
 		}
 	}
@@ -83,16 +91,25 @@ int main(int argc, char **argv)
 	tgid_map_fd = bpf_object__find_map_fd_by_name(skel->obj, "tgid_net_stat");
 	// tid_map_fd = bpf_object__find_map_fd_by_name(skel->obj, "tid_net_stat");
 
-	if ( fork() )
+	pid_t pid = fork();
+	if (pid < 0) {
+		perror("fork");
+		exit(1);
+	}
+	if (pid > 0)
 		exit(0);
 	setsid();
 
 	/*
-	** raise semaphore to define a busy netatop
+	** raise semaphore to define a busy netatop; done in the child, so
+	** that SEM_UNDO releases it when the daemon exits
 	*/
-	if ( semop(semid, &semincr, 1) == -1)
+	if ( semop(semid, semtake, 2) == -1)
 	{
-		printf("cannot increment semaphore\n");
+		if (errno == EAGAIN)
+			fprintf(stderr, "Another netatop bpf program is already running!\n");
+		else
+			perror("cannot increment semaphore");
 		exit(3);
 	}
 
