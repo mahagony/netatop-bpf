@@ -16,11 +16,11 @@ Atop send to netatop every interval(default 10s), netatop recv from atop and the
 ## Building
 netatop supports kernel version >= 6.3
 ### Install Dependencies
-You will need clang (at least v11 or later), libelf and zlib to build the examples, package names may vary across distros.
+You will need make, clang (at least v11 or later), llvm (for `llvm-strip`), libelf and zlib, package names may vary across distros.
 
 On Debian/Ubuntu, you need:
 ```
-$ apt install clang libelf1 libelf-dev zlib1g-dev
+$ apt install make clang llvm libelf-dev zlib1g-dev pkg-config
 ```
 ### Getting the source code
 Download the git repository and check out submodules:
