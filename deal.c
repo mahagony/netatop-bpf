@@ -56,6 +56,8 @@ int deal_process(int fd)
     unsigned long long *prev_key = NULL;	/* NULL: start at the first key */
 
     struct taskcount *stats = calloc(nr_cpus, sizeof(struct taskcount));
+    if (stats == NULL)
+        return 0;       /* out of memory: reply with an empty list */
 
     /*
      * delete exited process
@@ -69,7 +71,9 @@ int deal_process(int fd)
     while(bpf_map_get_next_key(tgid_map_fd, prev_key, &next_key) == 0) {
         lookup_key = next_key;
         prev_key = &lookup_key;
-        bpf_map_lookup_elem(tgid_map_fd, &next_key, stats);
+        /* on failure stats still holds the previous process' counters */
+        if (bpf_map_lookup_elem(tgid_map_fd, &next_key, stats) != 0)
+            continue;
         if (fd == client_flag && exited_num < MAX_EXITED &&
             kill(next_key, 0) && errno == ESRCH) {
             exited_pid[exited_num++] = next_key;

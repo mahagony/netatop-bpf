@@ -64,6 +64,10 @@ int main(int argc, char **argv)
 	}
 
 	nr_cpus = libbpf_num_possible_cpus();
+	if (nr_cpus <= 0) {
+		fprintf(stderr, "Failed to get the number of CPUs: %d\n", nr_cpus);
+		exit(1);
+	}
 
 	libbpf_set_strict_mode(LIBBPF_STRICT_ALL);
 	/* Set up libbpf errors and debug info callback */
