@@ -61,6 +61,21 @@ close_client(int epoll_fd, struct client *c)
 {
     epoll_ctl(epoll_fd, EPOLL_CTL_DEL, c->fd, NULL);
     close(c->fd);
+
+    /*
+    ** exited processes are purged from the map during the requests of
+    ** one client only; hand that role over to a remaining client
+    */
+    if (c->fd == client_flag)
+    {
+        client_flag = -1;
+        for (int k = 0; k < MAX_CLIENTS; k++)
+            if (clients[k].fd != -1 && &clients[k] != c)
+            {
+                client_flag = clients[k].fd;
+                break;
+            }
+    }
     c->fd = -1;
 
     struct sembuf semdecr = {1, -1, SEM_UNDO};

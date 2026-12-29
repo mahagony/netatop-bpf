@@ -24,9 +24,10 @@
 /*
  * the number of exited processes in the elapsed interval
 */
+#define MAX_EXITED 40960     /* = TASK_MAX_ENTRIES of the map */
 int exited_num = 0;
-unsigned long long exited_pid[40960];
-int client_flag;
+unsigned long long exited_pid[MAX_EXITED];
+int client_flag = -1;    /* fd of the client whose requests purge exited pids */
 
 /*
  * send one whole record; the stream must never be left in the middle of
@@ -60,14 +61,17 @@ int deal_process(int fd)
      * delete exited process
     */
     for (int i = 0; i < exited_num; i++) {
-         bpf_map_delete_elem(tgid_map_fd, &exited_pid[i]);
+        /* the pid may have been reused since: keep the new process */
+        if (kill(exited_pid[i], 0) && errno == ESRCH)
+            bpf_map_delete_elem(tgid_map_fd, &exited_pid[i]);
     }
     exited_num = 0;
     while(bpf_map_get_next_key(tgid_map_fd, prev_key, &next_key) == 0) {
         lookup_key = next_key;
         prev_key = &lookup_key;
         bpf_map_lookup_elem(tgid_map_fd, &next_key, stats);
-        if (kill(next_key, 0) && errno == ESRCH && fd == client_flag ) {
+        if (fd == client_flag && exited_num < MAX_EXITED &&
+            kill(next_key, 0) && errno == ESRCH) {
             exited_pid[exited_num++] = next_key;
         }
 
