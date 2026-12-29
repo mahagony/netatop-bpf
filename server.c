@@ -128,7 +128,8 @@ int serv_listen()
         close(sock_fd);
         return(-2);
     }
-    if(listen(sock_fd, 10) < 0)    /* tell kernel we're a server */
+    /* tell kernel we're a server; queue up to a full client table */
+    if(listen(sock_fd, MAX_CLIENTS) < 0)
     {
         rval = -3;
         goto errout;
